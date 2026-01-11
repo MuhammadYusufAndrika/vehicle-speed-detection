@@ -1,0 +1,61 @@
+detection:
+  model: yolov8n.pt
+  confidence_threshold: 0.5
+  iou_threshold: 0.45
+  device: cuda
+  vehicle_classes:
+    - car
+    - motorcycle
+    - bus
+    - truck
+tracking:
+  track_thresh: 0.5
+  track_buffer: 10 # Reduced from 30 to remove lost tracks faster
+  match_thresh: 0.8
+  min_box_area: 100
+calibration:
+  method: manual
+  pixels_per_meter: 16.037124091071504
+  reference_distance_meters: 10.0
+  reference_distance_pixels: 100.0
+  homography_matrix: null
+speed_estimation:
+  smoothing_window: 5
+  min_speed_kmh: 0.0
+  max_speed_kmh: 200.0
+  min_displacement_pixels: 2.0
+visualization:
+  show_bounding_boxes: true
+  show_vehicle_id: true
+  show_vehicle_class: true
+  show_speed: true
+  show_trajectory: true
+  trajectory_length: 30
+  font_scale: 0.6
+  font_thickness: 2
+  box_thickness: 2
+  speed_colors:
+    low:
+      - 0
+      - 255
+      - 0
+    medium:
+      - 0
+      - 255
+      - 255
+    high:
+      - 0
+      - 0
+      - 255
+  speed_thresholds:
+    low: 40
+    high: 80
+video:
+  skip_frames: 0
+  output_fps: null
+  output_codec: mp4v
+logging:
+  enable_csv_logging: true
+  csv_output_path: output/speed_data.csv
+  log_interval_frames: 1
+  console_log_level: INFO
