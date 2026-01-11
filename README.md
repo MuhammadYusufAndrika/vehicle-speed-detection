@@ -2,6 +2,8 @@
 
 A production-quality vision-based vehicle speed estimation system using YOLO detection, multi-object tracking, and physics-based speed calculation from static traffic camera footage.
 
+![alt text](image.png)
+
 ## Features
 
 - **Vehicle Detection**: YOLOv8-based detection for cars, motorcycles, buses, and trucks
@@ -407,5 +409,3 @@ This project is provided for educational and research purposes.
 For issues, questions, or contributions, please open an issue on the project repository.
 
 ---
-
-**Built with ❤️ for computer vision research and traffic analysis**

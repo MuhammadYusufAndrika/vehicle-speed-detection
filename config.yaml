@@ -1,6 +1,6 @@
 detection:
   model: yolov8n.pt
-  confidence_threshold: 0.5
+  confidence_threshold: 0.3 # Lowered from 0.5 to catch more detections
   iou_threshold: 0.45
   device: cuda
   vehicle_classes:
@@ -9,13 +9,13 @@ detection:
     - bus
     - truck
 tracking:
-  track_thresh: 0.5
-  track_buffer: 10 # Reduced from 30 to remove lost tracks faster
-  match_thresh: 0.8
+  track_thresh: 0.3 # Lowered from 0.5 to track lower confidence detections
+  track_buffer: 15 # Increased from 5 to keep tracks longer during occlusions
+  match_thresh: 0.6 # Lowered from 0.8 for more lenient matching
   min_box_area: 100
 calibration:
   method: manual
-  pixels_per_meter: 16.037124091071504
+  pixels_per_meter: 8.72576007513895
   reference_distance_meters: 10.0
   reference_distance_pixels: 100.0
   homography_matrix: null

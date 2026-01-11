@@ -194,17 +194,43 @@ class Calibrator:
         print("2. Press any key when done")
         print("3. Enter the real-world distance in meters")
         
+        # Resize frame to fit laptop screen if needed
+        display_frame = frame.copy()
+        max_height = 720
+        max_width = 1280
+        
+        h, w = display_frame.shape[:2]
+        scale = 1.0
+        
+        if h > max_height or w > max_width:
+            scale_h = max_height / h
+            scale_w = max_width / w
+            scale = min(scale_h, scale_w)
+            
+            new_w = int(w * scale)
+            new_h = int(h * scale)
+            display_frame = cv2.resize(display_frame, (new_w, new_h))
+            print(f"\nResized display from {w}x{h} to {new_w}x{new_h} to fit screen")
+        
         points = []
         
         def mouse_callback(event, x, y, flags, param):
             if event == cv2.EVENT_LBUTTONDOWN and len(points) < 2:
-                points.append((x, y))
+                # Store original coordinates (scaled back)
+                original_x = int(x / scale)
+                original_y = int(y / scale)
+                points.append((original_x, original_y))
+                
+                # Draw on display frame
                 cv2.circle(frame_copy, (x, y), 5, (0, 255, 0), -1)
                 if len(points) == 2:
-                    cv2.line(frame_copy, points[0], points[1], (0, 255, 0), 2)
+                    # Calculate display coordinates for second point
+                    display_x1 = int(points[0][0] * scale)
+                    display_y1 = int(points[0][1] * scale)
+                    cv2.line(frame_copy, (display_x1, display_y1), (x, y), (0, 255, 0), 2)
                 cv2.imshow("Calibration", frame_copy)
         
-        frame_copy = frame.copy()
+        frame_copy = display_frame.copy()
         cv2.imshow("Calibration", frame_copy)
         cv2.setMouseCallback("Calibration", mouse_callback)
         cv2.waitKey(0)
@@ -213,7 +239,7 @@ class Calibrator:
         if len(points) != 2:
             raise ValueError("Two points required for calibration")
         
-        # Calculate pixel distance
+        # Calculate pixel distance using original coordinates
         pixel_distance = np.linalg.norm(
             np.array(points[1]) - np.array(points[0])
         )

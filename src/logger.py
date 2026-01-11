@@ -6,7 +6,9 @@ import pandas as pd
 import os
 from typing import Dict, List
 from datetime import datetime
+from collections import defaultdict
 import logging
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +16,7 @@ logger = logging.getLogger(__name__)
 class SpeedLogger:
     """
     Logs vehicle speed data to CSV for analysis.
+    Uses per-vehicle summary instead of per-frame logging.
     """
     
     def __init__(
@@ -26,20 +29,25 @@ class SpeedLogger:
         
         Args:
             output_path: Path to output CSV file
-            log_interval_frames: Log every N frames
+            log_interval_frames: Ignored (kept for compatibility)
         """
         self.output_path = output_path
-        self.log_interval_frames = log_interval_frames
         
-        # Data buffer
-        self.data_buffer: List[Dict] = []
-        
-        self.frame_count = 0
+        # Per-vehicle data tracking
+        self.vehicle_data: Dict[int, Dict] = defaultdict(lambda: {
+            'speeds': [],
+            'class': 'unknown',
+            'first_frame': None,
+            'last_frame': None,
+            'first_timestamp': None,
+            'last_timestamp': None,
+            'positions': []
+        })
         
         # Create output directory
         os.makedirs(os.path.dirname(output_path), exist_ok=True)
         
-        logger.info(f"SpeedLogger initialized, output: {output_path}")
+        logger.info(f"SpeedLogger initialized (summary mode), output: {output_path}")
     
     def log_frame(
         self,
@@ -50,7 +58,7 @@ class SpeedLogger:
         class_names: Dict[int, str]
     ):
         """
-        Log data for current frame.
+        Track data for current frame (accumulates for summary).
         
         Args:
             frame_number: Current frame number
@@ -59,69 +67,107 @@ class SpeedLogger:
             speeds: Dictionary mapping track_id to speed
             class_names: Dictionary mapping class_id to class name
         """
-        self.frame_count += 1
-        
-        # Check if we should log this frame
-        if self.frame_count % self.log_interval_frames != 0:
-            return
-        
-        # Log each track
+        # Update data for each active vehicle
         for track in tracks:
             track_id = track.track_id
             speed = speeds.get(track_id, 0.0)
             class_name = class_names.get(track.class_id, "unknown")
             
-            data_entry = {
-                "frame": frame_number,
-                "timestamp": timestamp,
-                "track_id": track_id,
-                "class": class_name,
-                "speed_kmh": speed,
-                "position_x": track.center[0],
-                "position_y": track.center[1],
-                "bbox_x1": track.bbox[0],
-                "bbox_y1": track.bbox[1],
-                "bbox_x2": track.bbox[2],
-                "bbox_y2": track.bbox[3],
-                "confidence": track.confidence
-            }
+            vehicle = self.vehicle_data[track_id]
             
-            self.data_buffer.append(data_entry)
+            # Record speed (only if moving)
+            if speed > 0:
+                vehicle['speeds'].append(speed)
+            
+            # Update class (keep first non-unknown class)
+            if vehicle['class'] == 'unknown' and class_name != 'unknown':
+                vehicle['class'] = class_name
+            
+            # Track frame range
+            if vehicle['first_frame'] is None:
+                vehicle['first_frame'] = frame_number
+                vehicle['first_timestamp'] = timestamp
+            vehicle['last_frame'] = frame_number
+            vehicle['last_timestamp'] = timestamp
+            
+            # Track positions
+            vehicle['positions'].append((track.center[0], track.center[1]))
     
     def save(self):
-        """Save logged data to CSV file."""
-        if not self.data_buffer:
+        """Save summary data to CSV file."""
+        if not self.vehicle_data:
             logger.warning("No data to save")
             return
         
+        # Build summary records
+        summary_records = []
+        
+        for track_id, data in self.vehicle_data.items():
+            if not data['speeds']:  # Skip vehicles with no speed data
+                continue
+            
+            # Calculate statistics
+            speeds = data['speeds']
+            mean_speed = sum(speeds) / len(speeds)
+            max_speed = max(speeds)
+            min_speed = min(speeds)
+            median_speed = sorted(speeds)[len(speeds) // 2]
+            
+            # Calculate time in scene
+            time_in_scene = data['last_timestamp'] - data['first_timestamp']
+            
+            # Calculate distance traveled (approximate)
+            positions = data['positions']
+            if len(positions) > 1:
+                total_distance = sum(
+                    np.linalg.norm(np.array(positions[i+1]) - np.array(positions[i]))
+                    for i in range(len(positions) - 1)
+                )
+            else:
+                total_distance = 0
+            
+            summary_records.append({
+                'vehicle_id': track_id,
+                'class': data['class'],
+                'mean_speed_kmh': round(mean_speed, 2),
+                'max_speed_kmh': round(max_speed, 2),
+                'min_speed_kmh': round(min_speed, 2),
+                'median_speed_kmh': round(median_speed, 2),
+                'time_in_scene_sec': round(time_in_scene, 2),
+                'first_seen_frame': data['first_frame'],
+                'last_seen_frame': data['last_frame'],
+                'total_frames': data['last_frame'] - data['first_frame'] + 1,
+                'distance_pixels': round(total_distance, 2)
+            })
+        
+        # Sort by vehicle ID
+        summary_records.sort(key=lambda x: x['vehicle_id'])
+        
         # Convert to DataFrame
-        df = pd.DataFrame(self.data_buffer)
+        df = pd.DataFrame(summary_records)
         
         # Save to CSV
         df.to_csv(self.output_path, index=False)
         
-        logger.info(f"Saved {len(self.data_buffer)} records to {self.output_path}")
+        logger.info(f"Saved {len(summary_records)} vehicle summaries to {self.output_path}")
         
         # Print summary statistics
         self._print_summary(df)
     
     def _print_summary(self, df: pd.DataFrame):
         """Print summary statistics."""
-        print("\n=== Speed Data Summary ===")
-        print(f"Total records: {len(df)}")
-        print(f"Unique vehicles: {df['track_id'].nunique()}")
-        print(f"\nSpeed statistics (km/h):")
-        print(df['speed_kmh'].describe())
+        print("\n=== Vehicle Speed Summary ===")
+        print(f"Total vehicles tracked: {len(df)}")
+        print(f"\nOverall speed statistics (km/h):")
+        print(f"  Mean: {df['mean_speed_kmh'].mean():.2f}")
+        print(f"  Max: {df['max_speed_kmh'].max():.2f}")
+        print(f"  Min: {df['min_speed_kmh'].min():.2f}")
         
         print(f"\nVehicle class distribution:")
         print(df['class'].value_counts())
         
-        print(f"\nPer-vehicle statistics:")
-        vehicle_stats = df.groupby('track_id').agg({
-            'speed_kmh': ['mean', 'median', 'max', 'min'],
-            'class': 'first'
-        }).round(2)
-        print(vehicle_stats)
+        print(f"\nTop 10 fastest vehicles:")
+        print(df.nlargest(10, 'max_speed_kmh')[['vehicle_id', 'class', 'max_speed_kmh', 'mean_speed_kmh']])
     
     def get_statistics(self) -> Dict:
         """
@@ -130,25 +176,28 @@ class SpeedLogger:
         Returns:
             Dictionary with statistics
         """
-        if not self.data_buffer:
+        if not self.vehicle_data:
             return {}
         
-        df = pd.DataFrame(self.data_buffer)
+        # Calculate from vehicle data
+        all_speeds = []
+        for data in self.vehicle_data.values():
+            all_speeds.extend(data['speeds'])
+        
+        if not all_speeds:
+            return {}
         
         stats = {
-            "total_records": len(df),
-            "unique_vehicles": df['track_id'].nunique(),
-            "mean_speed": df['speed_kmh'].mean(),
-            "median_speed": df['speed_kmh'].median(),
-            "max_speed": df['speed_kmh'].max(),
-            "min_speed": df['speed_kmh'].min(),
-            "class_distribution": df['class'].value_counts().to_dict()
+            "total_vehicles": len(self.vehicle_data),
+            "mean_speed": sum(all_speeds) / len(all_speeds),
+            "max_speed": max(all_speeds),
+            "min_speed": min(all_speeds)
         }
         
         return stats
     
     def reset(self):
         """Reset logger state."""
-        self.data_buffer.clear()
-        self.frame_count = 0
+        self.vehicle_data.clear()
         logger.info("SpeedLogger reset")
+
